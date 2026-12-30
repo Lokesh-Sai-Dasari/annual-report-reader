@@ -1,0 +1,3 @@
+# Only for the full run on a GPU (Linux)
+vllm>=0.8
+sentence-transformers>=3.3
