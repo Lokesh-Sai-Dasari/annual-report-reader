@@ -8,13 +8,14 @@ from pathlib import Path
 
 from openai import OpenAI
 
-from reader.answer import DIRECT_PROMPT, FORMULA_PROMPT, calculate, decide, is_correct, parse
+from reader.answer import DIRECT_PROMPT, FORMULA_PROMPT, decide, is_correct, read_number
 from reader.data import build_store, download
 
 
 def summarise(rows: list[dict]) -> dict:
     n, right = len(rows), sum(r["correct"] for r in rows)
-    out = {"questions": n, "correct": right, "accuracy": right / n}
+    out = {"questions": n, "correct": right, "accuracy": right / n,
+           "no_number": sum(r["value"] is None for r in rows)}
     if "released" in rows[0]:
         kept, held = [r for r in rows if r["released"]], [r for r in rows if not r["released"]]
         out |= {"released": len(kept), "released_share": len(kept) / n,
@@ -59,13 +60,14 @@ def main():
         found = {"page_found": gold_page[i] in top}
         out = {}
         for name, pages in (("memory_only", []), ("pages_direct", [body[p] for p in top])):
-            said = parse(ask(DIRECT_PROMPT, question, pages), "ANSWER")
-            value = calculate(said) if said else None
-            out[name] = dict(value=value, correct=is_correct(value, gold)) | found
+            said = ask(DIRECT_PROMPT, question, pages)
+            value = read_number(said)
+            out[name] = dict(reply=said, value=value, correct=is_correct(value, gold)) | found
         for name, ids in (("pages_formula", top), ("right_page_formula", [gold_page[i]])):
             pages = [body[p][:9000] for p in ids]
-            d = decide(ask(FORMULA_PROMPT, question, pages), pages)
-            out[name] = d | dict(correct=is_correct(d["value"], gold), page_found=gold_page[i] in ids)
+            said = ask(FORMULA_PROMPT, question, pages)
+            d = decide(said, pages)
+            out[name] = d | dict(reply=said, correct=is_correct(d["value"], gold), page_found=gold_page[i] in ids)
         return dict(id=q.id[i], question=question, gold=gold, pages=top, **out)
 
     def scorable(i):
@@ -88,6 +90,8 @@ def main():
             (r["id"], "pages_formula", r["pages_formula"]["formula"], r["pages_formula"]["value"],
              int(r["pages_formula"]["released"]), r["pages_formula"]["reason"], json.dumps(r["pages"])) for r in rows])
     print(json.dumps(result, indent=1))
+    if result["methods"]["pages_direct"]["no_number"] > len(rows) / 2:
+        raise SystemExit("most direct answers held no number: check the replies in out/rows_*.json")
 
 
 if __name__ == "__main__":

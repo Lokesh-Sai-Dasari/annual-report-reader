@@ -46,7 +46,7 @@ def calculate(formula: str) -> float | None:
 def clean(text: str) -> str:
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text.replace("$", "").replace("`", ""))
     text = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", text)
-    text = re.sub(r"\b0+(?=\d)", "", text)  # Python refuses 007
+    text = re.sub(r"(?<![\d.])0+(?=\d)", "", text)  # Python refuses 007
     return text.split("=")[0].strip()
 
 
@@ -54,7 +54,18 @@ def parse(reply: str, label: str) -> str | None:
     found = re.findall(rf"{label}:\s*(.+)", reply or "")
     if not found or found[-1].strip().upper().startswith("NONE"):
         return None
-    return found[-1].strip()
+    return found[-1].strip().strip("<>").strip()
+
+
+def read_number(reply: str) -> float | None:
+    """The one number in a direct answer. Lenient about the wording, so a reply is not failed for its format."""
+    labelled = parse(reply, "ANSWER")
+    if labelled and (value := calculate(labelled)) is not None:
+        return value
+    if labelled is None and re.search(r"ANSWER:\W*NONE", reply or "", re.I):
+        return None
+    found = re.findall(r"[-+]?\$?\d[\d,]*(?:\.\d+)?\s*%?", labelled or reply or "")
+    return calculate(found[0 if labelled else -1]) if found else None
 
 
 def numbers_in(text: str) -> set[float]:
